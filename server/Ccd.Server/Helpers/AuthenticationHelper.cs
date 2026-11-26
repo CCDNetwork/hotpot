@@ -47,6 +47,10 @@ public class AuthenticationHelper
     public static bool VerifyPassword<T>(T user, string password)
         where T : class, IHasPassword
     {
+        // No password set yet (invitation not accepted): a wrong password, not a server error.
+        if (string.IsNullOrEmpty(user.Password))
+            return false;
+
         var passwordHasher = new PasswordHasher<T>();
         var verified = false;
         var result = passwordHasher.VerifyHashedPassword(user, user.Password, password);

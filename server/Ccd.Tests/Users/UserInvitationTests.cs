@@ -3,6 +3,8 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
+using Ccd.Server.Areas.Users.Controllers.ControllerModels;
+using Ccd.Server.Authentication;
 using Ccd.Server.Data;
 using Ccd.Server.Organizations;
 using Ccd.Server.Users;
@@ -88,6 +90,56 @@ public class UserInvitationTests
         var list = await _api.Request<Ccd.Server.Helpers.PagedApiResponse<UserResponse>>(
             $"/api/v1/users?pageSize=99999", HttpMethod.Get, admin, null, HttpStatusCode.OK);
         Assert.False(list.Data.Single(u => u.Id == invited.Id).InvitationPending);
+    }
+
+    private static UserPatchRequest Edit(UserResponse invited, string password = null) => new()
+    {
+        FirstName = invited.FirstName,
+        LastName = invited.LastName,
+        Role = UserRole.User,
+        Permissions = [UserPermission.Booking, UserPermission.Deduplication],
+        Password = password,
+    };
+
+    private Task<UserAuthenticationResponse> Login(string email, HttpStatusCode expected) =>
+        _api.Request<UserAuthenticationResponse>("/api/v1/authentication/login", HttpMethod.Post, null,
+            new UserLoginRequest { Username = email, Password = _api.DEFAULT_PASSWORD }, expected);
+
+    [Fact]
+    public async Task EditWithoutPassword_KeepsTheInvitationPending()
+    {
+        var (_, admin, invited) = await InviteUser();
+
+        var edited = await _api.Request<UserResponse>($"/api/v1/users/{invited.Id}", HttpMethod.Patch, admin,
+            Edit(invited), HttpStatusCode.OK);
+
+        Assert.True(edited.InvitationPending);
+        Assert.Null((await Db().Users.AsNoTracking().FirstAsync(u => u.Id == invited.Id)).ActivatedAt);
+        // The invitation can still be resent.
+        await _api.Request<object>($"/api/v1/users/{invited.Id}/resend-invitation", HttpMethod.Post, admin, null,
+            HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task EditWithPassword_ActivatesTheUser_WhoCanLogIn()
+    {
+        var (_, admin, invited) = await InviteUser();
+
+        var edited = await _api.Request<UserResponse>($"/api/v1/users/{invited.Id}", HttpMethod.Patch, admin,
+            Edit(invited, _api.DEFAULT_PASSWORD), HttpStatusCode.OK);
+
+        Assert.False(edited.InvitationPending);
+        var login = await Login(invited.Email, HttpStatusCode.OK);
+        Assert.Equal(invited.Email, login.User.Email);
+    }
+
+    [Fact]
+    public async Task Login_WithoutAPasswordSet_IsAnOrdinaryFailedLogin()
+    {
+        var (_, _, invited) = await InviteUser();
+
+        // Not a 500 "Value cannot be null" error.
+        await Login(invited.Email, HttpStatusCode.Unauthorized);
     }
 
     [Fact]

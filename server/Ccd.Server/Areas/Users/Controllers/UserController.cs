@@ -215,8 +215,10 @@ public class UserController : ControllerBaseExtended
         {
             PasswordPolicyValidator.Validate(model.Password);
             user.Password = AuthenticationHelper.HashPassword(user, model.Password);
+            // Setting a password activates the user. An edit without one leaves an
+            // invited user "Invitation pending" (resend still possible).
+            user.ActivatedAt ??= _dateTimeProvider.UtcNow;
         }
-        user.ActivatedAt = _dateTimeProvider.UtcNow;
 
         if (membership != null)
             await LogUserChanges(user, membership, before, passwordChanged: model.Password != null);

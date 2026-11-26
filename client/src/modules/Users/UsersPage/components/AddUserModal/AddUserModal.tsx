@@ -35,6 +35,7 @@ import { useOrganizationsInfinite } from '@/services/organizations/api';
 import { useAuth } from '@/providers/GlobalProvider';
 import {
   UserRole,
+  bypassesModulePermissions,
   getAssignableRoles,
   getUserRoleLabel,
 } from '@/services/users';
@@ -195,41 +196,46 @@ export const AddUserModal = () => {
                   </FormItem>
                 )}
               />
-              <div className="flex flex-col gap-3">
-                <div className="text-sm font-medium leading-none">
-                  Permissions
-                </div>
-                <div className="flex flex-row items-center space-x-3 space-y-0 rounded-md border p-4">
-                  <Checkbox
-                    className="shadow-none"
-                    checked={currentFormPermissions?.includes('deduplication')}
-                    onCheckedChange={() => onPermissionClick('deduplication')}
-                  />
-                  <div className="space-y-1 leading-3">
-                    <FormLabel>Deduplicate Data</FormLabel>
+              {/* Admins and User Admins use every module anyway. */}
+              {!bypassesModulePermissions(currentFormRole) && (
+                <div className="flex flex-col gap-3">
+                  <div className="text-sm font-medium leading-none">
+                    Permissions
+                  </div>
+                  <div className="flex flex-row items-center space-x-3 space-y-0 rounded-md border p-4">
+                    <Checkbox
+                      className="shadow-none"
+                      checked={currentFormPermissions?.includes(
+                        'deduplication'
+                      )}
+                      onCheckedChange={() => onPermissionClick('deduplication')}
+                    />
+                    <div className="space-y-1 leading-3">
+                      <FormLabel>Deduplicate Data</FormLabel>
+                    </div>
+                  </div>
+                  <div className="flex flex-row items-center space-x-3 space-y-0 rounded-md border p-4">
+                    <Checkbox
+                      className="shadow-none"
+                      checked={currentFormPermissions?.includes('referral')}
+                      onCheckedChange={() => onPermissionClick('referral')}
+                    />
+                    <div className="space-y-1 leading-3">
+                      <FormLabel>Make Referrals</FormLabel>
+                    </div>
+                  </div>
+                  <div className="flex flex-row items-center space-x-3 space-y-0 rounded-md border p-4">
+                    <Checkbox
+                      className="shadow-none"
+                      checked={currentFormPermissions?.includes('booking')}
+                      onCheckedChange={() => onPermissionClick('booking')}
+                    />
+                    <div className="space-y-1 leading-3">
+                      <FormLabel>Booking</FormLabel>
+                    </div>
                   </div>
                 </div>
-                <div className="flex flex-row items-center space-x-3 space-y-0 rounded-md border p-4">
-                  <Checkbox
-                    className="shadow-none"
-                    checked={currentFormPermissions?.includes('referral')}
-                    onCheckedChange={() => onPermissionClick('referral')}
-                  />
-                  <div className="space-y-1 leading-3">
-                    <FormLabel>Make Referrals</FormLabel>
-                  </div>
-                </div>
-                <div className="flex flex-row items-center space-x-3 space-y-0 rounded-md border p-4">
-                  <Checkbox
-                    className="shadow-none"
-                    checked={currentFormPermissions?.includes('booking')}
-                    onCheckedChange={() => onPermissionClick('booking')}
-                  />
-                  <div className="space-y-1 leading-3">
-                    <FormLabel>Booking</FormLabel>
-                  </div>
-                </div>
-              </div>
+              )}
               <AsyncSelect
                 label="Organisation"
                 name="organization"

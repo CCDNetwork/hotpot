@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/select';
 import {
   UserRole,
+  bypassesModulePermissions,
   getAssignableRoles,
   getUserRoleLabel,
 } from '@/services/users';
@@ -228,7 +229,9 @@ export const UserPage = () => {
                         </p>
                       )}
                   </FormItem>
-                  {currentFormRole === UserRole.User && (
+                  {/* Admins and User Admins use every module anyway; everyone
+                      else (User, Organisation Admin) only the ticked ones. */}
+                  {!bypassesModulePermissions(currentFormRole) && (
                     <div className="flex flex-col gap-3">
                       <div className="text-sm font-medium leading-none">
                         Permissions
