@@ -149,7 +149,7 @@ public class BookingService
         var lastRowNumber = worksheet.LastRowUsed().RowNumber();
 
         // Add headers
-        worksheet.Cell(1, lastColumnIndex).Value = "Duplicate of (excel row number)";
+        worksheet.Cell(1, lastColumnIndex).Value = DuplicateOfRowHeader;
         worksheet.Cell(1, lastColumnIndex).Style.Fill.BackgroundColor = XLColor.Gainsboro;
         worksheet.Cell(1, lastColumnIndex).Style.Font.Bold = true;
 
@@ -158,7 +158,7 @@ public class BookingService
         // this the row's `errors` list was only logged server-side and users had
         // to guess. Client feedback #1 — "Missing Error Messages in Returned File".
         var rowErrorsColumnIndex = lastColumnIndex + 1;
-        worksheet.Cell(1, rowErrorsColumnIndex).Value = "Row errors";
+        worksheet.Cell(1, rowErrorsColumnIndex).Value = RowErrorsHeader;
         worksheet.Cell(1, rowErrorsColumnIndex).Style.Fill.BackgroundColor = XLColor.Gainsboro;
         worksheet.Cell(1, rowErrorsColumnIndex).Style.Font.Bold = true;
 
@@ -183,6 +183,9 @@ public class BookingService
         using var workbook = new XLWorkbook(_storageService.GetFileStream(file));
 
         var worksheet = workbook.Worksheet(1);
+        // The file comes from the File check (step 1), which only lets a valid file
+        // through: its two columns are empty here and are not part of this check.
+        RemoveFileCheckColumns(worksheet);
         var lastColumnIndex = worksheet.LastColumnUsed().ColumnNumber() + 1;
         var lastRowNumber = worksheet.LastRowUsed().RowNumber();
 
@@ -288,6 +291,25 @@ public class BookingService
         }
 
         return isValid;
+    }
+
+    // Columns the File check (step 1) appends to the returned file.
+    public const string DuplicateOfRowHeader = "Duplicate of (excel row number)";
+    public const string RowErrorsHeader = "Row errors";
+
+    /// <summary>
+    /// Removes the File check columns ("Duplicate of (excel row number)", "Row errors")
+    /// so the Booking check (step 2) returns only the uploaded columns plus its own.
+    /// </summary>
+    public static void RemoveFileCheckColumns(IXLWorksheet worksheet)
+    {
+        var lastColumn = worksheet.LastColumnUsed()?.ColumnNumber() ?? 0;
+        for (var column = lastColumn; column >= 1; column--)
+        {
+            var header = worksheet.Cell(1, column).GetString().Trim();
+            if (header == DuplicateOfRowHeader || header == RowErrorsHeader)
+                worksheet.Column(column).Delete();
+        }
     }
 
     private HashSet<string> GetAllValidNationalIds(IXLWorksheet worksheet, int lastRowNumber)
