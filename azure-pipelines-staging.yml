@@ -1,0 +1,224 @@
+# STAGING: builds the CCD client and server images and deploys them with Helm
+# to namespace `ictd-hotpot-stg` on aks-mena-ro-hotpot-prd.
+# Triggered by the `save-the-children-stg` git tag (GitLab → ADO mirror):
+#
+#   git tag -f save-the-children-stg && git push -f origin save-the-children-stg
+#
+# Differences from the production pipeline (azure-pipelines.yml):
+#   * staging build-time variables (variable group `ccd-save-the-children-stg`)
+#   * immutable image tags `*-staging-<BuildId>` (+ moving `*-staging`), passed
+#     to Helm, so each deploy rolls the pods without `rollout restart`
+#   * deploys with `helm upgrade --install` using the chart + values-stg.yaml
+#     from the ADO repo `hotpot-helm-chart` (main)
+#
+# Required Azure DevOps configuration:
+#   * Variable group `ccd-save-the-children-stg`: API_URL, AUTH_PROVIDER,
+#     B2C_TENANT, B2C_CLIENT_ID, B2C_USER_FLOW, B2C_REDIRECT_URI,
+#     STORAGE_TYPE_ID, DASHBOARD_PROVIDER. Everything here is embedded in the
+#     public JS bundle, so no secrets belong in it.
+#   * On first run, an admin must "Permit" this pipeline to use: the ACR and
+#     AKS service connections, the `mdp-hotpot-common` agent pool, and the
+#     `hotpot-helm-chart` repository.
+#   * Environment `ccd-staging` must exist (Pipelines → Environments → New,
+#     resource: None). Pipeline validation fails if it is missing.
+#
+# See docs/staging-deployment-plan.md.
+
+trigger:
+  branches:
+    exclude:
+      - "*"
+  tags:
+    include:
+      - save-the-children-stg
+
+pr: none
+
+resources:
+  repositories:
+    - repository: chart
+      type: git
+      name: MENA-HotPot/hotpot-helm-chart
+      ref: refs/heads/main
+
+pool: "mdp-hotpot-common"
+
+variables:
+  - group: ccd-save-the-children-stg
+  - name: imageTagSuffix
+    value: staging-$(Build.BuildId)
+  - name: azureSubscription
+    value: "unicrmenarohotpotcommon"
+  - name: imageRepository
+    value: init/ccd-data-portal/image
+  - name: aksServiceConnection
+    value: "UNI_MENA_RO RG-MENA-RO-HotPot-PRD"
+  - name: aksResourceGroup
+    value: RG-MENA-RO-HotPot-PRD
+  - name: aksCluster
+    value: aks-mena-ro-hotpot-prd
+  - name: kubernetesNamespace
+    value: ictd-hotpot-stg
+  - name: helmReleaseName
+    value: hotpot
+  - name: stagingApiUrl
+    value: https://cwg-hotpot-stg-api.unicef.org
+
+stages:
+  - stage: Build
+    displayName: Build staging images
+    jobs:
+      - job: Client
+        displayName: Build client image
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: "18.x"
+            displayName: Use Node 18
+
+          - task: PowerShell@2
+            displayName: Build client bundle
+            inputs:
+              targetType: inline
+              pwsh: true
+              script: |
+                $ErrorActionPreference = 'Stop'
+                npm install -g yarn
+                Set-Location client
+                yarn install --frozen-lockfile
+                @"
+                VITE_API_URL=$env:API_URL
+                VITE_DASHBOARD_PROVIDER=$env:DASHBOARD_PROVIDER
+                VITE_STORAGE_TYPE_ID=$env:STORAGE_TYPE_ID
+                VITE_AUTH_PROVIDER=$env:AUTH_PROVIDER
+                VITE_B2C_TENANT=$env:B2C_TENANT
+                VITE_B2C_CLIENT_ID=$env:B2C_CLIENT_ID
+                VITE_B2C_USER_FLOW=$env:B2C_USER_FLOW
+                VITE_B2C_REDIRECT_URI=$env:B2C_REDIRECT_URI
+                "@ | Out-File -FilePath .env -Encoding ascii
+                npx tsc
+                npx vite build
+                Move-Item dist ../client-build
+                Copy-Item deployment/Dockerfile ../client-build/
+                Copy-Item deployment/nginx.conf ../client-build/
+            env:
+              API_URL: $(API_URL)
+              DASHBOARD_PROVIDER: $(DASHBOARD_PROVIDER)
+              STORAGE_TYPE_ID: $(STORAGE_TYPE_ID)
+              AUTH_PROVIDER: $(AUTH_PROVIDER)
+              B2C_TENANT: $(B2C_TENANT)
+              B2C_CLIENT_ID: $(B2C_CLIENT_ID)
+              B2C_USER_FLOW: $(B2C_USER_FLOW)
+              B2C_REDIRECT_URI: $(B2C_REDIRECT_URI)
+
+          - task: Docker@2
+            displayName: Build & push client image
+            inputs:
+              containerRegistry: $(azureSubscription)
+              repository: $(imageRepository)
+              command: buildAndPush
+              Dockerfile: client-build/Dockerfile
+              buildContext: client-build
+              tags: |
+                client-$(imageTagSuffix)
+                client-staging
+
+      - job: Server
+        displayName: Build server image
+        steps:
+          - task: UseDotNet@2
+            inputs:
+              version: "8.0.x"
+            displayName: Use .NET 8 SDK
+
+          - task: NodeTool@0
+            inputs:
+              versionSpec: "18.x"
+            displayName: Use Node 18
+
+          - task: PowerShell@2
+            displayName: Build server bundle
+            inputs:
+              targetType: inline
+              pwsh: true
+              script: |
+                $ErrorActionPreference = 'Stop'
+                Set-Location server
+                npm install
+                npm run build
+                Move-Item Ccd.Server/build ../server-build
+                Copy-Item deployment/Dockerfile ../server-build/
+
+          - task: Docker@2
+            displayName: Build & push server image
+            inputs:
+              containerRegistry: $(azureSubscription)
+              repository: $(imageRepository)
+              command: buildAndPush
+              Dockerfile: server-build/Dockerfile
+              buildContext: server-build
+              tags: |
+                server-$(imageTagSuffix)
+                server-staging
+
+  - stage: Deploy
+    displayName: Deploy to staging
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - deployment: Staging
+        displayName: Helm upgrade (ictd-hotpot-stg)
+        environment: ccd-staging
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: chart
+                  path: chart
+
+                # Fail fast while platform-team values are still placeholders,
+                # instead of leaving pods stuck in ContainerCreating.
+                - pwsh: |
+                    $hits = Select-String -Path "$(Pipeline.Workspace)/chart/values-stg.yaml" -Pattern 'REPLACE_ME'
+                    if ($hits) {
+                      $hits | ForEach-Object { Write-Host "##vso[task.logissue type=error]$($_.Line.Trim())" }
+                      throw "values-stg.yaml still contains REPLACE_ME placeholders"
+                    }
+                  displayName: Check values-stg.yaml has no placeholders
+
+                - task: HelmInstaller@1
+                  displayName: Install Helm
+                  inputs:
+                    helmVersionToInstall: "v3.16.4"
+
+                - task: HelmDeploy@0
+                  displayName: helm upgrade --install $(helmReleaseName)
+                  inputs:
+                    connectionType: Azure Resource Manager
+                    azureSubscription: $(aksServiceConnection)
+                    azureResourceGroup: $(aksResourceGroup)
+                    kubernetesCluster: $(aksCluster)
+                    useClusterAdmin: true
+                    namespace: $(kubernetesNamespace)
+                    command: upgrade
+                    chartType: FilePath
+                    chartPath: $(Pipeline.Workspace)/chart
+                    releaseName: $(helmReleaseName)
+                    install: true
+                    waitForExecution: true
+                    valueFile: $(Pipeline.Workspace)/chart/values-stg.yaml
+                    overrideValues: server.image.tag=server-$(imageTagSuffix),client.image.tag=client-$(imageTagSuffix)
+                    arguments: --timeout 600s
+                    failOnStderr: false
+
+                - pwsh: |
+                    $url = "$(stagingApiUrl)/health"
+                    for ($i = 1; $i -le 10; $i++) {
+                      try {
+                        $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 10
+                        if ($r.StatusCode -eq 200 -and $r.Content -eq 'ok') { Write-Host "Healthy: $url"; exit 0 }
+                      } catch { Write-Host "Attempt ${i}: $($_.Exception.Message)" }
+                      Start-Sleep -Seconds 15
+                    }
+                    throw "Staging health check failed: $url"
+                  displayName: Smoke test (GET /health)

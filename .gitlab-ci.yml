@@ -127,6 +127,10 @@ publish-client:
     - develop
     - poc
     - tags
+  # Built and deployed by Azure DevOps (azure-pipelines-staging.yml), not here.
+  except:
+    variables:
+      - $CI_COMMIT_TAG == "save-the-children-stg"
   services:
     - docker:26.1.4-dind
   before_script:
@@ -148,6 +152,10 @@ publish-server:
     - develop
     - poc
     - tags
+  # Built and deployed by Azure DevOps (azure-pipelines-staging.yml), not here.
+  except:
+    variables:
+      - $CI_COMMIT_TAG == "save-the-children-stg"
   services:
     - docker:26.1.4-dind
   before_script:
@@ -171,6 +179,7 @@ deploy:
   except:
     variables:
       - $CI_COMMIT_TAG == "save-the-children"
+      - $CI_COMMIT_TAG == "save-the-children-stg"
   before_script:
     - apk update
     - apk add openssh rsync bash
