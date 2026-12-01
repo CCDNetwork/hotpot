@@ -71,11 +71,11 @@ public class BookingAmountRuleTests
     }
 
     [Theory]
-    [InlineData("1000", "1", "Amount must be 1250.00 ILS for Rounds 1 — got 1000.00 ILS")]
-    [InlineData("3750", "1", "Amount must be 1250.00 ILS for Rounds 1 — got 3750.00 ILS")]
-    [InlineData("1250", "2", "Amount must be 2500.00 ILS for Rounds 2 — got 1250.00 ILS")]
-    [InlineData("2,000.50", "2", "Amount must be 2500.00 ILS for Rounds 2 — got 2000.50 ILS")]
-    [InlineData("1250", "3", "Amount must be 3750.00 ILS for Rounds 3 — got 1250.00 ILS")]
+    [InlineData("1000", "1", "Amount must be 1250.00 ILS for 1 Round — got 1000.00 ILS")]
+    [InlineData("3750", "1", "Amount must be 1250.00 ILS for 1 Round — got 3750.00 ILS")]
+    [InlineData("1250", "2", "Amount must be 2500.00 ILS for 2 Rounds — got 1250.00 ILS")]
+    [InlineData("2,000.50", "2", "Amount must be 2500.00 ILS for 2 Rounds — got 2000.50 ILS")]
+    [InlineData("1250", "3", "Amount must be 3750.00 ILS for 3 Rounds — got 1250.00 ILS")]
     public void OtherAmount_IsRejected_WithTheExpectedAmount(string amount, string rounds, string message)
     {
         var (errors, sheet) = Validate(amount, "ILS", rounds);
@@ -116,6 +116,29 @@ public class BookingAmountRuleTests
 
         Assert.Contains(errors, e => e.StartsWith("Invalid Head Of Household ID"));
         Assert.Contains(errors, e => e.StartsWith("Amount must be 1250.00 ILS"));
+    }
+
+    [Theory]
+    [InlineData("1", "1250", "20290801", "with 1 Round (got 20290801)")]
+    [InlineData("3", "3750", "20291001", "with 3 Rounds (got 20291001)")]
+    public void EndDateError_PutsTheNumberOfRoundsFirst(string rounds, string amount, string endDate, string expectedEnding)
+    {
+        var record = new BookingFileRecord
+        {
+            HeadOfHouseHoldId = "612997276",
+            SpouseId = "",
+            Modality = "MPCA",
+            Amount = amount,
+            Currency = "ILS",
+            StartDate = "20290701",
+            EndDate = endDate,
+            Rounds = rounds,
+        };
+        var sheet = new XLWorkbook().AddWorksheet("Sheet1");
+        var errors = BookingRecordExcelValidator.ValidateAndColorRow(
+            record, sheet, 2, (header, _) => System.Array.IndexOf(Headers, header.ToLower()) + 1);
+
+        Assert.EndsWith(expectedEnding, Assert.Single(errors));
     }
 
     [Fact]

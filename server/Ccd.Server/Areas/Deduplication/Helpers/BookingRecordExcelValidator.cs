@@ -107,7 +107,7 @@ public static class BookingRecordExcelValidator
             var currency = BookingAmountRule.Normalize(record.Currency);
             var expected = BookingAmountRule.ExpectedAmount(currency, roundsValue);
             errors.Add(
-                $"Amount must be {BookingAmountRule.Format(expected)} {currency} for Rounds {roundsValue} — got "
+                $"Amount must be {BookingAmountRule.Format(expected)} {currency} for {RoundsText(roundsValue)} — got "
                 + $"{BookingAmountRule.Format(amountValue)} {currency}"
             );
             MarkInvalid("amount");
@@ -127,7 +127,7 @@ public static class BookingRecordExcelValidator
             errors.Add(
                 $"End Date must be the last day covered: Start Date + {roundsValue} calendar month(s) - 1 day — "
                 + $"expected {expectedEnd:yyyyMMdd} "
-                + $"for Start Date {start:yyyyMMdd} with Rounds {roundsValue} "
+                + $"for Start Date {start:yyyyMMdd} with {RoundsText(roundsValue)} "
                 + $"(got {end:yyyyMMdd})"
             );
             MarkInvalid("startdate");
@@ -136,4 +136,7 @@ public static class BookingRecordExcelValidator
 
         return errors;
     }
+
+    /// <summary>"1 Round", "3 Rounds": the number of rounds before the word, as used in the messages.</summary>
+    private static string RoundsText(int rounds) => rounds == 1 ? "1 Round" : $"{rounds} Rounds";
 }
